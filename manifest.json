@@ -18,6 +18,7 @@
     {
       "js": [
         "assignmentPageEditScript.js",
+        "gradePreview.js",
         "gradeEditCalculator.js"
       ],
       "matches": [

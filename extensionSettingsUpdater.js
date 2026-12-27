@@ -64,20 +64,18 @@ function updateHypoGradeSetting() {
 }
 
 function saveWeights() {
-    chrome.storage.sync.set({
-        'quarterExamsWeight': document.querySelector("#quarterExams").value,
-        'classAndHomeWorkWeight': document.querySelector("#classAndHomeWork").value,
-        'testsAndQuizzesWeight': document.querySelector("#testsAndQuizzes").value,
-        'classParticipationWeight': document.querySelector("#classParticipation").value
-    });
+    const weights = {};
+    for (const {id} of gradeCategories) {
+        weights[id + "Weight"] = document.getElementById(id).value;
+    }
+    chrome.storage.sync.set(weights);
 }
 
 function loadWeights() {
-    chrome.storage.sync.get(['quarterExamsWeight', 'classAndHomeWorkWeight', 'testsAndQuizzesWeight', 'classParticipationWeight'], function (weights) {
-        document.querySelector("#quarterExams").value = weights.quarterExamsWeight || 0.4;
-        document.querySelector("#classAndHomeWork").value = weights.classAndHomeWorkWeight || 0.2;
-        document.querySelector("#testsAndQuizzes").value = weights.testsAndQuizzesWeight || 0.3;
-        document.querySelector("#classParticipation").value = weights.classParticipationWeight || 0.1;
+    chrome.storage.sync.get(gradeDefaults, function (weights) {
+        for (const {id} of gradeCategories) {
+            document.getElementById(id).value = weights[id + "Weight"];
+        }
     });
 }
 
