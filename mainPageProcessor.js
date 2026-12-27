@@ -1,119 +1,69 @@
-chrome.storage.local.get(["psGPACalc"], function (items) {
-    if (items["psGPACalc"]) {
-        const ClassData = class {
-            constructor(grade) {
-                this.grade = grade;
-            }
-        }
+(() => {
+    const scale = [
+        [97, 4.3], [93, 4.0], [90, 3.7],
+        [87, 3.3], [83, 3.0], [80, 2.7],
+        [77, 2.3], [74, 2.0], [70, 1.7],
+        [67, 1.3], [64, 1.0], [60, 0.7],
+        [0, 0]
+    ];
 
-        const GradingPeriod = class {
-            constructor(id, identifier) {
-                this.id = id;
-                this.identifier = identifier;
-                this.classes = [];
-            }
-
-            addClass(newClass) {
-                this.classes.push(newClass);
-            }
-
-            setGPA(gpa) {
-                this.gpa = gpa;
-            }
-        }
-
-        let gradingPeriods = [];
-        let gradingPeriodsHtml = document.querySelector("#quickLookup > table.linkDescList.grid > tbody > tr:nth-child(2)");
-
-
-        //populate empty grading periods for each quarter and stuff
-        for (let i = 4; i < gradingPeriodsHtml.cells.length; i++) {
-            let cellText = gradingPeriodsHtml.cells[i].innerHTML;
-            if (cellText === "Absences") {
-                break; //if we reach the absenses column, we know we've iterated through all of the grades
-            }
-            let gradingPeriod = new GradingPeriod(i - 4, cellText);
-            gradingPeriods.push(gradingPeriod);
-        }
-
-        let classesHtml = document.querySelector("#quickLookup > table.linkDescList.grid > tbody");
-
-        for (let i = 3; i < classesHtml.rows.length; i++) { //for every row in the table that represents a class
-            let classHtmlObject = classesHtml.rows[i]
-            for (let j = 12; j < classHtmlObject.cells.length; j++) {
-                if (classHtmlObject.cells[j].className === "notInSession") break;
-
-                let gradeText = classHtmlObject.cells[j].querySelector("a").innerHTML;
-                gradeText = gradeText.replace(/[^\d.]/g, '');
-                let currentColumnClass = new ClassData(parseFloat(gradeText));
-                if (!isNaN(currentColumnClass.grade))
-                    gradingPeriods[j - 12].addClass(currentColumnClass);
-            }
-        }
-
-        //now we calculate gpa's
-        for (let i = 0; i < gradingPeriods.length; i++) {
-            let points = 0;
-            let classCount = gradingPeriods[i].classes.length;
-            for (let j = 0; j < gradingPeriods[i].classes.length; j++) {
-                let grade = gradingPeriods[i].classes[j].grade;
-                if (grade >= 97) {
-                    points += 4.3;
-                } else if (grade >= 90) {
-                    points += 3.7;
-                } else if (grade >= 93) {
-                    points += 4.0;
-                } else if (grade >= 87) {
-                    points += 3.3;
-                } else if (grade >= 80) {
-                    points += 2.7;
-                } else if (grade >= 83) {
-                    points += 3.0;
-                } else if (grade >= 77) {
-                    points += 2.3;
-                } else if (grade >= 70) {
-                    points += 1.7;
-                } else if (grade >= 74) {
-                    points += 2.0;
-                } else if (grade >= 67) {
-                    points += 1.3;
-                } else if (grade >= 60) {
-                    points += 0.7;
-                } else if (grade >= 64) {
-                    points += 1.0;
-                } else if ((grade <= 60 && grade >= 1)) {
-                    points += 0.00;
-                }
-            }
-            console.log(points);
-            gradingPeriods[i].setGPA(Math.round((points / classCount) * 100) / 100);
-        }
-
-        let gradesTable = document.querySelector("#quickLookup > table.linkDescList.grid > tbody");
-        let newRow = gradesTable.insertRow(3);
-        newRow.classList.add("center");
-        newRow.classList.add("th2");
-
-        let GPAAverage = 0;
-        let GPAAverageCalcCounter = 0;
-        for (let i = 0; i < gradingPeriods.length; i++) {
-            if (!isNaN(gradingPeriods[i].gpa)) {
-                GPAAverage += gradingPeriods[i].gpa;
-                GPAAverageCalcCounter++;
-            }
-        }
-
-        GPAAverage = Math.round((GPAAverage /= GPAAverageCalcCounter) * 100) / 100;
-
-        for (let i = 0; i < 11; i++) {
-            newRow.insertCell(0).outerHTML = "<th></th>";
-        }
-
-        newRow.insertCell(11).outerHTML = "<th>Unweighted GPA (Average: " + GPAAverage + "):</th>";
-
-        for (let i = 0; i < gradingPeriods.length; i++) {
-            let newCell = newRow.insertCell(i + 12);
-            newCell.outerHTML = "<th>" + gradingPeriods[i].gpa + "</th>";
-        }
+    function gradePoints(text) {
+        const match = text?.trim().match(/^(?:[A-F][+-]?\s*)?(\d+(?:\.\d+)?)\s*%?(?:\s*[A-F][+-]?)?$/i);
+        if (!match) return null;
+        const score = Number(match[1]);
+        if (!Number.isFinite(score)) return null;
+        return scale.find(([minimum]) => score >= minimum)[1];
     }
-});
+
+    function mean(values) {
+        if (!values.length) return null;
+        const hundredths = values.reduce((sum, value) => sum + Math.round(value * 100), 0);
+        return Math.round(hundredths / values.length) / 100;
+    }
+
+    function estimateGpa(columns) {
+        const periods = columns.map(column => mean(column.map(gradePoints).filter(points => points !== null)));
+        return {periods, average: mean(periods.filter(gpa => gpa !== null))};
+    }
+
+    if (typeof module !== "undefined") {
+        module.exports = {estimateGpa};
+        return;
+    }
+
+    chrome.storage.local.get(["psGPACalc"], ({psGPACalc}) => {
+        if (!psGPACalc) return;
+        const body = document.querySelector("#quickLookup > table.linkDescList.grid > tbody");
+        if (!body || body.rows.length < 3 || body.querySelector("tr.localGpa")) return;
+
+        const firstGradeCell = 12;
+        const headers = Array.from(body.rows[1].cells).slice(4);
+        const courses = Array.from(body.rows).slice(3);
+        const columns = [];
+        for (const header of headers) {
+            if (header.textContent.trim() === "Absences") break;
+            const index = firstGradeCell + columns.length;
+            columns.push(courses.map(course => {
+                const cell = course.cells[index];
+                if (!cell || cell.classList.contains("notInSession")) return null;
+                return cell.querySelector("a")?.textContent;
+            }));
+        }
+        if (!columns.length) return;
+
+        const {periods, average} = estimateGpa(columns);
+        const row = body.insertRow(3);
+        row.classList.add("center", "th2", "localGpa");
+        const label = document.createElement("th");
+        label.scope = "row";
+        label.colSpan = firstGradeCell;
+        const summary = average === null ? "Unavailable" : "average " + average.toFixed(2);
+        label.textContent = "Local unweighted GPA estimate (" + summary + ")";
+        row.append(label);
+        for (const gpa of periods) {
+            const cell = document.createElement("td");
+            cell.textContent = gpa === null ? "N/A" : gpa.toFixed(2);
+            row.append(cell);
+        }
+    });
+})();
