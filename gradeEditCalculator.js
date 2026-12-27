@@ -1,89 +1,82 @@
 chrome.storage.local.get(["psHypoGradeCalc"], function (items) {
-    if (items["psHypoGradeCalc"]) {
-        let gradeEdited = false;
-        let firstRun = true;
+    if (!items.psHypoGradeCalc) return;
 
-        function calculateGrade() {
-            return new Promise((resolve) => {
-                chrome.storage.sync.get(['quarterExamsWeight', 'classAndHomeWorkWeight', 'testsAndQuizzesWeight', 'classParticipationWeight'], function (weights) {
-                    let categoryWeights = {
-                        "Quarter Exams 期中期末考试": parseFloat(weights.quarterExamsWeight),
-                        "Class and Home Work 课堂及家庭作业": parseFloat(weights.classAndHomeWorkWeight),
-                        "Tests and Quizzes 考试及测验": parseFloat(weights.testsAndQuizzesWeight),
-                        "Class Participation 课堂参与": parseFloat(weights.classParticipationWeight)
-                    };
+    const preview = document.createElement("output");
+    preview.style.display = "block";
+    let weights;
 
-                    const Grade = class {
-                        constructor(pointsEarned, pointsPossible, category) {
-                            this.ptE = pointsEarned;
-                            this.ptP = pointsPossible;
-                            this.category = category;
-                        }
-                    }
+    function editScore(cell, score) {
+        if (cell.querySelector(".ps-what-if")) return;
+        const editor = document.createElement("span");
+        editor.className = "ps-what-if";
+        editor.append(" What-if ");
+        const values = score.textContent.split("/");
+        for (const [index, label] of ["Points earned", "Points possible"].entries()) {
+            const input = document.createElement("input");
+            input.type = "text";
+            input.inputMode = "decimal";
+            input.setAttribute("form", "");
+            input.size = 4;
+            input.value = values[index]?.trim() || "";
+            input.setAttribute("aria-label", label);
+            input.addEventListener("input", refresh);
+            if (index) editor.append(" / ");
+            editor.append(input);
+        }
+        const reset = document.createElement("button");
+        reset.type = "button";
+        reset.textContent = "Reset";
+        reset.onclick = () => editor.remove();
+        editor.append(" ", reset);
+        cell.append(editor);
+        editor.querySelector("input").select();
+    }
 
-                    let grades = [];
-                    let gradesTable = document.querySelector("#scoreTable");
-                    for (let i = 1; i < gradesTable.rows.length - 1; i++) {
-                        let categoryElement = gradesTable.rows[i].querySelector("td.categorycol > span.psonly");
-                        let category = categoryElement.innerHTML.trim();
-
-                        let gradeElement = gradesTable.rows[i].cells[10].querySelector("span");
-                        let gradeSplit = [];
-                        if (gradeElement.innerHTML.includes("input")) {
-                            gradeSplit.push(gradeElement.querySelector("input[type=text]:nth-child(1)").value);
-                            gradeSplit.push(gradeElement.querySelector("input[type=text]:nth-child(2)").value);
-                        } else {
-                            gradeSplit = gradeElement.innerHTML.trim().split("/");
-                        }
-
-                        if (firstRun) {
-                            gradeElement.ondblclick = function () {
-                                let newElement = changeElementToInput(gradeElement);
-                                newElement.ondblclick = null;
-                            }
-                        }
-
-                        gradeElement.style.cursor = "pointer";
-                        if (gradeSplit[0] !== "--") {
-                            let newGrade = new Grade(parseFloat(gradeSplit[0]), parseFloat(gradeSplit[1]), category);
-                            grades.push(newGrade);
-                        }
-                    }
-
-                    let gradeWeightedSum = 0;
-                    let totalWeights = 0;
-
-                    for (let i = 0; i < grades.length; i++) {
-                        let gradeWeight = categoryWeights[grades[i].category];
-                        gradeWeightedSum += (grades[i].ptE / grades[i].ptP) * gradeWeight;
-                        totalWeights += gradeWeight;
-                    }
-
-                    firstRun = false;
-                    resolve(Math.round((gradeWeightedSum / totalWeights) * 10000) / 100);
-                });
+    function refresh() {
+        const table = document.querySelector("#scoreTable");
+        if (!table) {
+            preview.remove();
+            return;
+        }
+        const rows = [];
+        for (const row of table.rows) {
+            if (row.parentElement === table.tHead || row.parentElement === table.tFoot) continue;
+            const category = row.querySelector("td.categorycol > span.psonly");
+            const cell = row.cells[10];
+            const score = cell?.querySelector("span");
+            if (!category && !score) continue;
+            if (score) {
+                score.style.cursor = "pointer";
+                score.ondblclick = () => editScore(cell, score);
+            }
+            const inputs = cell?.querySelectorAll(".ps-what-if input");
+            const points = inputs?.length
+                ? Array.from(inputs, input => input.value.trim())
+                : score?.textContent.split("/").map(part => part.trim());
+            rows.push({
+                category: category?.textContent.trim().replace(/\s+/g, " "),
+                earned: points?.[0],
+                possible: points?.length === 2 ? points[1] : undefined
             });
         }
-
-
-        function changeElementToInput(element) {
-            let currentScore = element.innerHTML.trim();
-            let splitScore = currentScore.split("/");
-            element.outerHTML = "<span style=\"display: flex;\"><input size='3' type='text' value='" + splitScore[0] + "'>/<input size='3' type='text' value='" + splitScore[1] + "'>";
-            gradeEdited = true;
-            return element;
-        }
-
-        setInterval(async function () {
-            if (document.hasFocus()) {
-                const gradeDisplay = document.evaluate('//*[@id="content-main"]/div[3]/table/tbody/tr[2]/td[5]/text()[2]', document, null,
-                    XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
-                if (gradeDisplay) {
-                    const gradeValue = await calculateGrade();
-                    gradeDisplay.textContent = gradeValue + "%" + (gradeEdited ? " (Edited)" : "");
-                }
-            }
-        }, 250);
-
+        const percent = estimateGrade(rows, weights);
+        const text = percent === null
+            ? "What-if estimate unavailable. Check scores, categories and weights."
+            : "What-if estimate · " + percent + "%";
+        if (preview.textContent !== text) preview.textContent = text;
+        if (table.previousElementSibling !== preview) table.before(preview);
     }
-})
+
+    chrome.storage.sync.get(gradeDefaults, function (stored) {
+        weights = stored;
+        refresh();
+        new MutationObserver(refresh).observe(document.body, {subtree: true, childList: true, characterData: true});
+        chrome.storage.onChanged.addListener(function (changes, area) {
+            if (area !== "sync") return;
+            for (const key of Object.keys(gradeDefaults)) {
+                if (key in changes) weights[key] = changes[key].newValue ?? gradeDefaults[key];
+            }
+            refresh();
+        });
+    });
+});

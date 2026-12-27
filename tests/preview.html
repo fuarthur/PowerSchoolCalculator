@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PowerSchool PLUS local preview check</title>
+<style>
+    body { font: 1rem/1.5 system-ui; margin: 2rem; }
+    th, td:not(:empty) { padding: .4rem; text-align: left; }
+    output { font-weight: bold; margin-top: 1rem; }
+</style>
+<h1>Fictional assignment scores</h1>
+<p id="result">Checking preview…</p>
+<form>
+    <div id="content-main">
+        <div></div><div></div>
+        <div><table><tr><th>Reported grade</th></tr>
+            <tr><td></td><td></td><td></td><td></td><td id="official">B+<br>88%</td></tr>
+        </table></div>
+    </div>
+    <table id="scoreTable">
+        <thead><tr><th>Category</th><th colspan="9">Assignment</th><th>Points</th></tr></thead>
+        <tbody></tbody>
+        <tfoot><tr><td colspan="11">Local example only</td></tr></tfoot>
+    </table>
+    <button type="submit">Sample form</button>
+</form>
+<script>
+    document.querySelector("form").onsubmit = event => {
+        event.preventDefault();
+        document.getElementById("result").textContent = "The sample form received a submission.";
+    };
+    for (const [label, points] of [
+        ["Quarter Exams 期中期末考试", "10/10"],
+        ["Quarter Exams 期中期末考试", "10/10"],
+        ["Class and Home Work 课堂及家庭作业", "0/10"]
+    ]) {
+        const row = document.querySelector("#scoreTable tbody").insertRow();
+        const category = row.insertCell();
+        category.className = "categorycol";
+        category.appendChild(document.createElement("span")).className = "psonly";
+        category.firstChild.textContent = label;
+        for (let i = 1; i < 10; i++) row.insertCell();
+        row.insertCell().appendChild(document.createElement("span")).textContent = points;
+    }
+    window.chrome ??= {};
+    chrome.storage = {
+        local: {get: (keys, done) => done({psHypoGradeCalc: true})},
+        sync: {get: (defaults, done) => done({...defaults, quarterExamsWeight: "0.5", classAndHomeWorkWeight: "0.5"})},
+        onChanged: {addListener() {}}
+    };
+</script>
+<script src="../gradePreview.js"></script>
+<script src="../gradeEditCalculator.js"></script>
+<script>
+    const result = document.getElementById("result");
+    const score = document.querySelector("#scoreTable tbody td:last-child > span");
+    function check(expected) {
+        if (document.querySelector("output")?.textContent !== expected ||
+            document.getElementById("official").lastChild.textContent !== "88%" ||
+            score.textContent !== "10/10") {
+            result.textContent = "Failed. Expected " + expected + " with the original scores intact.";
+            throw new Error(result.textContent);
+        }
+    }
+    check("What-if estimate · 50%");
+    score.dispatchEvent(new MouseEvent("dblclick", {bubbles: true}));
+    const earned = document.querySelector("input");
+    if (earned.form !== null) {
+        result.textContent = "Failed. What-if controls must stay outside the host form.";
+        throw new Error(result.textContent);
+    }
+    earned.value = "0";
+    earned.dispatchEvent(new Event("input", {bubbles: true}));
+    check("What-if estimate · 25%");
+    document.querySelector("#scoreTable button").click();
+    requestAnimationFrame(() => {
+        check("What-if estimate · 50%");
+        result.textContent = "Passed. Double-click a score to experiment.";
+    });
+</script>

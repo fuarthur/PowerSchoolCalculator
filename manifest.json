@@ -1,6 +1,6 @@
 {
   "update_url": "https://clients2.google.com/service/update2/crx",
-  "browser_action": {
+  "action": {
     "default_popup": "popup.html",
     "default_title": "PowerSchool PLUS"
   },
@@ -18,6 +18,7 @@
     {
       "js": [
         "assignmentPageEditScript.js",
+        "gradePreview.js",
         "gradeEditCalculator.js"
       ],
       "matches": [
@@ -30,7 +31,7 @@
     "128": "icon-128.png",
     "16": "icon-16.png"
   },
-  "manifest_version": 2,
+  "manifest_version": 3,
   "name": "PowerSchool PLUS",
   "permissions": [
     "storage"
